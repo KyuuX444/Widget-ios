@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Photo Widget</string>
+    <string name="widget_small_label">Photo Widget · Small (2×2)</string>
+    <string name="widget_medium_label">Photo Widget · Medium (4×2)</string>
+    <string name="widget_large_label">Photo Widget · Large (4×4)</string>
+    <string name="widget_description_small">Minimalist iOS-style 2×2 photo frame widget for your Home Screen.</string>
+    <string name="widget_description_medium">Minimalist iOS-style 4×2 wide photo frame widget for your Home Screen.</string>
+    <string name="widget_description_large">Minimalist iOS-style 4×4 large photo showcase widget for your Home Screen.</string>
+    <string name="widget_empty_title">Tap to Add Photos</string>
+    <string name="widget_empty_subtitle">Open Photo Widget to configure your album</string>
+    <string name="header_subtitle">iOS Home Screen Aesthetics</string>
+    <string name="add_photos_btn">Add Photos</string>
+    <string name="new_album_btn">New Album</string>
+    <string name="refresh_widgets_btn">Sync Widgets</string>
+    <string name="pin_widget_btn">Pin to Home Screen</string>
+</resources>

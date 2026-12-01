@@ -1,0 +1,6 @@
+{
+  "name": "Photo Widget",
+  "description": "Minimalist iOS-style Photo Widget for Android with custom albums, manual & automatic slideshow modes, corner radius and fit/fill customization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
