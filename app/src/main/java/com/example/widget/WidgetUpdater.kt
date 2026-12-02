@@ -5,8 +5,10 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import com.example.MainActivity
@@ -122,6 +124,55 @@ object WidgetUpdater {
         settings: WidgetSettings,
         providerClass: Class<*>
     ) {
+        val density = context.resources.displayMetrics.density
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val sizes = getAppWidgetSizes(options)
+            if (!sizes.isNullOrEmpty()) {
+                val sizeMap = LinkedHashMap<SizeF, RemoteViews>(sizes.size)
+                for (size in sizes) {
+                    if (size.width > 0f && size.height > 0f) {
+                        val (wPx, hPx) = dpToTargetPx(size.width, size.height, density)
+                        sizeMap[size] = buildRemoteViewsForSize(
+                            context = context,
+                            appWidgetId = appWidgetId,
+                            activePhoto = activePhoto,
+                            settings = settings,
+                            providerClass = providerClass,
+                            targetWidthPx = wPx,
+                            targetHeightPx = hPx
+                        )
+                    }
+                }
+                if (sizeMap.isNotEmpty()) {
+                    appWidgetManager.updateAppWidget(appWidgetId, RemoteViews(sizeMap))
+                    return
+                }
+            }
+        }
+
+        val (targetWidthPx, targetHeightPx) = resolveTargetPixelSize(context, sizeType, options)
+        val views = buildRemoteViewsForSize(
+            context = context,
+            appWidgetId = appWidgetId,
+            activePhoto = activePhoto,
+            settings = settings,
+            providerClass = providerClass,
+            targetWidthPx = targetWidthPx,
+            targetHeightPx = targetHeightPx
+        )
+        appWidgetManager.updateAppWidget(appWidgetId, views)
+    }
+
+    private suspend fun buildRemoteViewsForSize(
+        context: Context,
+        appWidgetId: Int,
+        activePhoto: PhotoEntity?,
+        settings: WidgetSettings,
+        providerClass: Class<*>,
+        targetWidthPx: Int,
+        targetHeightPx: Int
+    ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_photo)
 
         // Open MainActivity when tapping the photo or empty container
@@ -149,8 +200,6 @@ object WidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_btn_next, nextPendingIntent)
-
-        val (targetWidthPx, targetHeightPx) = resolveTargetPixelSize(context, sizeType, options)
 
         if (activePhoto != null) {
             val bitmap = BitmapOptimizer.renderWidgetBitmap(
@@ -182,34 +231,67 @@ object WidgetUpdater {
             views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
         }
 
-        appWidgetManager.updateAppWidget(appWidgetId, views)
+        return views
     }
 
-    private fun resolveTargetPixelSize(
+    @Suppress("DEPRECATION")
+    private fun getAppWidgetSizes(options: Bundle?): ArrayList<SizeF>? {
+        if (options == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+        } else {
+            options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+        }
+    }
+
+    internal fun resolveTargetPixelSize(
         context: Context,
         sizeType: WidgetSizeType,
         options: Bundle?
     ): Pair<Int, Int> {
         val density = context.resources.displayMetrics.density
-        val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-        val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+        val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-        if (minWidthDp > 40 && minHeightDp > 40) {
-            // Render at 2x dp density (capped to avoid Binder transaction limits) for crisp Retina/iOS quality
-            val rawW = (minWidthDp * density).roundToInt()
-            val rawH = (minHeightDp * density).roundToInt()
-            val maxAllowedSide = 880
-            val maxCurrentSide = maxOf(rawW, rawH)
-            return if (maxCurrentSide > maxAllowedSide) {
-                val scale = maxAllowedSide.toFloat() / maxCurrentSide.toFloat()
-                (rawW * scale).roundToInt().coerceAtLeast(200) to
-                    (rawH * scale).roundToInt().coerceAtLeast(200)
-            } else {
-                rawW.coerceAtLeast(200) to rawH.coerceAtLeast(200)
-            }
+        val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+        val maxWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0) ?: 0
+        val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+        val maxHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
+
+        // Android reports portrait as (minWidth, maxHeight) and landscape as (maxWidth, minHeight)
+        val widthDp = if (isLandscape) {
+            if (maxWidthDp > 0) maxWidthDp else minWidthDp
+        } else {
+            if (minWidthDp > 0) minWidthDp else maxWidthDp
+        }
+        val heightDp = if (isLandscape) {
+            if (minHeightDp > 0) minHeightDp else maxHeightDp
+        } else {
+            if (maxHeightDp > 0) maxHeightDp else minHeightDp
+        }
+
+        if (widthDp > 40 && heightDp > 40) {
+            return dpToTargetPx(widthDp.toFloat(), heightDp.toFloat(), density)
         }
 
         return sizeType.targetWidthPx to sizeType.targetHeightPx
+    }
+
+    internal fun dpToTargetPx(
+        widthDp: Float,
+        heightDp: Float,
+        density: Float
+    ): Pair<Int, Int> {
+        val rawW = (widthDp * density).roundToInt().coerceAtLeast(1)
+        val rawH = (heightDp * density).roundToInt().coerceAtLeast(1)
+        val maxAllowedSide = 960
+        val maxCurrentSide = maxOf(rawW, rawH)
+        return if (maxCurrentSide > maxAllowedSide) {
+            val scale = maxAllowedSide.toFloat() / maxCurrentSide.toFloat()
+            (rawW * scale).roundToInt().coerceAtLeast(160) to
+                (rawH * scale).roundToInt().coerceAtLeast(160)
+        } else {
+            rawW.coerceAtLeast(160) to rawH.coerceAtLeast(160)
+        }
     }
 
     /**
